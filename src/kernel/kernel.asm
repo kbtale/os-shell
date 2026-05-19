@@ -147,11 +147,14 @@ print_string:
 update_cursor:
     push rax
     push rdx
+    push rbx
     
     ; Calculate cursor position
     mov rax, [cursor_pos]
     sub rax, 0xB8000    ; Subtract video memory base
     shr rax, 1          ; Divide by 2 (bytes per character)
+    
+    mov rbx, rax        ; Copy calculated position to RBX
     
     ; Set low byte
     mov dx, 0x3D4
@@ -171,6 +174,7 @@ update_cursor:
     mov al, bh
     out dx, al
     
+    pop rbx
     pop rdx
     pop rax
     ret
