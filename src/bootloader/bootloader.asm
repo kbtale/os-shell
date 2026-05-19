@@ -21,6 +21,7 @@ mb_header_start:
 mb_header_end:
 
 section .bss
+multiboot_ptr: resd 1
 align 16
 stack_bottom:
     resb 16384 ; 16 KiB stack
@@ -56,7 +57,7 @@ extern kernel_main
 ; Entry point
 _start:
     ; Save multiboot info pointer
-    mov edi, ebx
+    mov [multiboot_ptr], ebx
     
     ; Set up stack
     mov esp, stack_top
@@ -183,6 +184,7 @@ long_mode_start:
     call print_string
     
     ; Call kernel main
+    mov edi, [multiboot_ptr]
     call kernel_main
     
     ; If kernel returns, halt
