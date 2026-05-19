@@ -116,15 +116,21 @@ print_string:
 .newline:
     ; Move to next line
     add rdi, 160        ; 80 columns * 2 bytes per character
-    and rdi, ~0x9F      ; Align to start of line (clear lower 7 bits)
-    mov [cursor_pos], rdi
-    jmp .loop
+    jmp .align_line
     
 .carriage_return:
     ; Move to start of current line
+    jmp .align_line
+    
+.align_line:
+    push rdx
     mov rax, rdi
-    and rax, ~0x9F      ; Align to start of line (clear lower 7 bits)
-    mov rdi, rax
+    sub rax, 0xB8000    ; Subtract video memory base
+    xor rdx, rdx
+    mov rcx, 160
+    div rcx             ; RDX = column offset
+    sub rdi, rdx        ; Align to start of line
+    pop rdx
     mov [cursor_pos], rdi
     jmp .loop
     
