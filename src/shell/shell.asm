@@ -290,21 +290,18 @@ get_token:
     jmp .find_end
     
 .end_found:
-    ; Temporarily null-terminate the token
-    mov al, [rcx]
-    mov byte [rcx], 0
+    ; Null-terminate the token in place
+    mov al, [rcx]       ; Save original character
+    mov byte [rcx], 0   ; Null-terminate
     
     ; Set up return values
     mov rax, rbx        ; Token
     mov rdx, rcx        ; Rest of string
     
-    ; Restore the original character
-    mov [rcx], al
-    
     ; If we found a delimiter, skip it
-    cmp byte [rcx], 0
+    cmp al, 0           ; Check original character
     je .done
-    inc rdx
+    inc rdx             ; Skip the delimiter
     
 .done:
     pop rcx
