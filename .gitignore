@@ -1,25 +1,18 @@
-# Build artifacts
 build/
+output/
 *.o
 *.bin
 *.elf
 *.img
-
-# Tools and dependencies
+*.iso
+*.exe
+*.zip
 tools/mingw/
 tools/nasm/
-qemu-installer.exe
-mingw.zip
-
-# Editor files
 .vscode/
 .idea/
 *.swp
 *~
-
-# OS specific files
 .DS_Store
 Thumbs.db
-
-# Logs
 *.log
