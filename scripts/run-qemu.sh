@@ -14,7 +14,7 @@ if [ ! -f "$ISO_PATH" ]; then
 fi
 
 if [ "$HEADLESS" -eq 1 ]; then
-    exec qemu-system-x86_64 -cdrom "$ISO_PATH" -m 128M -nographic -serial stdio -no-reboot
+    exec qemu-system-x86_64 -cdrom "$ISO_PATH" -m 128M -display none -serial stdio -monitor none -no-reboot
 else
     exec qemu-system-x86_64 -cdrom "$ISO_PATH" -m 128M -serial stdio -no-reboot
 fi

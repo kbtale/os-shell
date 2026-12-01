@@ -109,6 +109,7 @@ console_clear:
     push rax
     push rcx
     push rdi
+    push rsi
 
     mov rdi, VIDEO_MEMORY
     mov rcx, SCREEN_WIDTH * SCREEN_HEIGHT
@@ -123,6 +124,7 @@ console_clear:
     xor rsi, rsi
     call console_set_cursor
 
+    pop rsi
     pop rdi
     pop rcx
     pop rax
@@ -136,6 +138,7 @@ console_write_char:
     push rbx
     push rdx
     push rdi
+    push rsi
 
     cmp dil, 10
     je .newline
@@ -254,6 +257,7 @@ console_write_char:
     mov rsi, [console_row]
     call console_set_cursor
 
+    pop rsi
     pop rdi
     pop rdx
     pop rbx
