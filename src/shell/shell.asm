@@ -1,237 +1,251 @@
-; shell.asm
-; Command shell for the x86-64 OS Shell
-; Provides a command-line interface for user interaction
-
 [BITS 64]
 [GLOBAL shell_init]
 
-section .text
-
-; External functions
 extern console_clear
 extern console_write_string
 extern console_write_char
 extern console_write_line
 extern console_read_line
-extern memory_alloc
-extern memory_free
+extern memory_get_stats
+extern interrupt_get_ticks
+extern fs_open
+extern fs_close
+extern fs_read
+extern fs_write
+extern fs_mkdir
+extern fs_remove
+extern fs_list_current_dir
+extern process_list
+extern process_kill
+extern sysinfo_get_cpu_vendor
+extern sysinfo_get_cpu_brand
+extern sysinfo_get_uptime
+extern utils_strcmp
+extern utils_strlen
+extern utils_atoi
+extern utils_itoa
 
-; Initialize the shell
-; No input parameters
+COMMAND_BUFFER_SIZE equ 256
+IO_BUFFER_SIZE      equ 4096
+NUM_BUFFER_SIZE     equ 32
+
+O_RDONLY            equ 0
+O_WRONLY            equ 1
+O_CREAT             equ 4
+O_TRUNC             equ 16
+
+section .text
+
 shell_init:
     push rbp
     mov rbp, rsp
-    
-    ; Clear the screen
+
     call console_clear
-    
-    ; Display welcome message
     mov rdi, welcome_msg
     call console_write_line
-    
-    ; Display help message
-    mov rdi, help_msg
+    mov rdi, hint_msg
     call console_write_line
-    
-    ; Main command loop
+
 .command_loop:
-    ; Display prompt
     mov rdi, prompt
     call console_write_string
-    
-    ; Read command
+
     mov rdi, command_buffer
     mov rsi, COMMAND_BUFFER_SIZE
     call console_read_line
-    
-    ; Process command
+
     mov rdi, command_buffer
     call process_command
-    
-    ; Loop back for next command
     jmp .command_loop
-    
-    ; We should never get here
-    pop rbp
-    ret
 
-; Process a command
-; Input: RDI = pointer to null-terminated command string
 process_command:
     push rbp
     mov rbp, rsp
     push rbx
     push r12
     push r13
-    
-    ; Save command pointer
-    mov rbx, rdi
-    
-    ; Skip leading whitespace
+
     call skip_whitespace
     mov rbx, rax
-    
-    ; Check if command is empty
     cmp byte [rbx], 0
     je .done
-    
-    ; Parse command name
+
     mov rdi, rbx
     call get_token
-    mov r12, rax        ; r12 = command name
-    mov rbx, rdx        ; rbx = rest of command line
-    
-    ; Compare command with known commands
-    
-    ; "help" command
+    mov r12, rax
+    mov rdi, rdx
+    call skip_whitespace
+    mov rbx, rax
+
     mov rdi, r12
     mov rsi, cmd_help
-    call string_compare
+    call utils_strcmp
     test rax, rax
-    jz .cmd_help
-    
-    ; "clear" command
+    jz .do_help
+
     mov rdi, r12
     mov rsi, cmd_clear
-    call string_compare
+    call utils_strcmp
     test rax, rax
-    jz .cmd_clear
-    
-    ; "echo" command
+    jz .do_clear
+
     mov rdi, r12
     mov rsi, cmd_echo
-    call string_compare
+    call utils_strcmp
     test rax, rax
-    jz .cmd_echo
-    
-    ; "ls" command
+    jz .do_echo
+
     mov rdi, r12
     mov rsi, cmd_ls
-    call string_compare
+    call utils_strcmp
     test rax, rax
-    jz .cmd_ls
-    
-    ; "cat" command
-    mov rdi, r12
-    mov rsi, cmd_cat
-    call string_compare
-    test rax, rax
-    jz .cmd_cat
-    
-    ; "mkdir" command
+    jz .do_ls
+
     mov rdi, r12
     mov rsi, cmd_mkdir
-    call string_compare
+    call utils_strcmp
     test rax, rax
-    jz .cmd_mkdir
-    
-    ; "rm" command
+    jz .do_mkdir
+
+    mov rdi, r12
+    mov rsi, cmd_touch
+    call utils_strcmp
+    test rax, rax
+    jz .do_touch
+
+    mov rdi, r12
+    mov rsi, cmd_write
+    call utils_strcmp
+    test rax, rax
+    jz .do_write
+
+    mov rdi, r12
+    mov rsi, cmd_cat
+    call utils_strcmp
+    test rax, rax
+    jz .do_cat
+
     mov rdi, r12
     mov rsi, cmd_rm
-    call string_compare
+    call utils_strcmp
     test rax, rax
-    jz .cmd_rm
-    
-    ; "ps" command
+    jz .do_rm
+
     mov rdi, r12
     mov rsi, cmd_ps
-    call string_compare
+    call utils_strcmp
     test rax, rax
-    jz .cmd_ps
-    
-    ; "kill" command
+    jz .do_ps
+
     mov rdi, r12
     mov rsi, cmd_kill
-    call string_compare
+    call utils_strcmp
     test rax, rax
-    jz .cmd_kill
-    
-    ; "sysinfo" command
+    jz .do_kill
+
     mov rdi, r12
     mov rsi, cmd_sysinfo
-    call string_compare
+    call utils_strcmp
     test rax, rax
-    jz .cmd_sysinfo
-    
-    ; "exit" command
+    jz .do_sysinfo
+
+    mov rdi, r12
+    mov rsi, cmd_mem
+    call utils_strcmp
+    test rax, rax
+    jz .do_mem
+
+    mov rdi, r12
+    mov rsi, cmd_uptime
+    call utils_strcmp
+    test rax, rax
+    jz .do_uptime
+
     mov rdi, r12
     mov rsi, cmd_exit
-    call string_compare
+    call utils_strcmp
     test rax, rax
-    jz .cmd_exit
-    
-    ; Unknown command
+    jz .do_exit
+
+    mov rdi, r12
+    mov rsi, cmd_shutdown
+    call utils_strcmp
+    test rax, rax
+    jz .do_exit
+
     mov rdi, unknown_cmd_msg
     call console_write_string
     mov rdi, r12
-    call console_write_string
-    mov rdi, newline
-    call console_write_string
+    call console_write_line
     jmp .done
-    
-.cmd_help:
-    ; Display help message
+
+.do_help:
     mov rdi, help_msg
     call console_write_line
     jmp .done
-    
-.cmd_clear:
-    ; Clear the screen
+
+.do_clear:
     call console_clear
     jmp .done
-    
-.cmd_echo:
-    ; Echo the rest of the command line
+
+.do_echo:
     mov rdi, rbx
     call console_write_line
     jmp .done
-    
-.cmd_ls:
-    ; List files in directory
+
+.do_ls:
     call cmd_handler_ls
     jmp .done
-    
-.cmd_cat:
-    ; Display file contents
-    mov rdi, rbx
-    call cmd_handler_cat
-    jmp .done
-    
-.cmd_mkdir:
-    ; Create directory
+
+.do_mkdir:
     mov rdi, rbx
     call cmd_handler_mkdir
     jmp .done
-    
-.cmd_rm:
-    ; Remove file or directory
+
+.do_touch:
+    mov rdi, rbx
+    call cmd_handler_touch
+    jmp .done
+
+.do_write:
+    mov rdi, rbx
+    call cmd_handler_write
+    jmp .done
+
+.do_cat:
+    mov rdi, rbx
+    call cmd_handler_cat
+    jmp .done
+
+.do_rm:
     mov rdi, rbx
     call cmd_handler_rm
     jmp .done
-    
-.cmd_ps:
-    ; List processes
+
+.do_ps:
     call cmd_handler_ps
     jmp .done
-    
-.cmd_kill:
-    ; Kill a process
+
+.do_kill:
     mov rdi, rbx
     call cmd_handler_kill
     jmp .done
-    
-.cmd_sysinfo:
-    ; Display system information
+
+.do_sysinfo:
     call cmd_handler_sysinfo
     jmp .done
-    
-.cmd_exit:
-    ; Exit the shell (halt the system in this case)
-    mov rdi, exit_msg
-    call console_write_line
-    cli
-    hlt
-    
+
+.do_mem:
+    call cmd_handler_mem
+    jmp .done
+
+.do_uptime:
+    call cmd_handler_uptime
+    jmp .done
+
+.do_exit:
+    call cmd_handler_exit
+
 .done:
     pop r13
     pop r12
@@ -239,343 +253,537 @@ process_command:
     pop rbp
     ret
 
-; Skip whitespace characters
-; Input: RBX = pointer to string
-; Output: RAX = pointer to first non-whitespace character
 skip_whitespace:
-    mov rax, rbx
-    
+    mov rax, rdi
 .loop:
     cmp byte [rax], ' '
-    jne .check_tab
+    je .advance
+    cmp byte [rax], 9
+    je .advance
+    ret
+.advance:
     inc rax
     jmp .loop
-    
-.check_tab:
-    cmp byte [rax], 9    ; Tab character
-    jne .done
-    inc rax
-    jmp .loop
-    
+
+get_token:
+    push rbx
+    push rcx
+
+    call skip_whitespace
+    mov rbx, rax
+    mov rcx, rbx
+
+.find_end:
+    cmp byte [rcx], 0
+    je .found
+    cmp byte [rcx], ' '
+    je .found
+    cmp byte [rcx], 9
+    je .found
+    inc rcx
+    jmp .find_end
+
+.found:
+    mov al, [rcx]
+    mov byte [rcx], 0
+    mov rdx, rcx
+    test al, al
+    jz .done
+    inc rdx
+
 .done:
+    mov rax, rbx
+    pop rcx
+    pop rbx
     ret
 
-; Get the next token from a string
-; Input: RDI = pointer to string
-; Output: RAX = pointer to token (null-terminated), RDX = pointer to rest of string
-get_token:
+cmd_handler_ls:
+    push rbp
+    mov rbp, rsp
+
+    mov rdi, io_buffer
+    mov rsi, IO_BUFFER_SIZE
+    call fs_list_current_dir
+    test rax, rax
+    jz .empty
+
+    mov rdi, io_buffer
+    call console_write_string
+    jmp .done
+
+.empty:
+    mov rdi, empty_dir_msg
+    call console_write_line
+
+.done:
+    pop rbp
+    ret
+
+cmd_handler_mkdir:
     push rbp
     mov rbp, rsp
     push rbx
-    push rcx
-    
-    ; Save string pointer
-    mov rbx, rdi
-    
-    ; Skip leading whitespace
-    call skip_whitespace
+
+    call get_token
     mov rbx, rax
-    
-    ; Find the end of the token
-    mov rcx, rbx
-    
-.find_end:
-    cmp byte [rcx], 0    ; End of string
-    je .end_found
-    cmp byte [rcx], ' '  ; Space
-    je .end_found
-    cmp byte [rcx], 9    ; Tab
-    je .end_found
-    inc rcx
-    jmp .find_end
-    
-.end_found:
-    ; Null-terminate the token in place
-    mov al, [rcx]       ; Save original character
-    mov byte [rcx], 0   ; Null-terminate
-    
-    ; Set up return values
-    mov rax, rbx        ; Token
-    mov rdx, rcx        ; Rest of string
-    
-    ; If we found a delimiter, skip it
-    cmp al, 0           ; Check original character
-    je .done
-    inc rdx             ; Skip the delimiter
-    
+    cmp byte [rbx], 0
+    je .missing_arg
+
+    mov rdi, rbx
+    call fs_mkdir
+    test rax, rax
+    jnz .failed
+
+    mov rdi, mkdir_ok_msg
+    call console_write_string
+    mov rdi, rbx
+    call console_write_line
+    jmp .done
+
+.missing_arg:
+    mov rdi, mkdir_usage_msg
+    call console_write_line
+    jmp .done
+
+.failed:
+    mov rdi, mkdir_err_msg
+    call console_write_line
+
 .done:
-    pop rcx
     pop rbx
     pop rbp
     ret
 
-; Compare two strings
-; Input: RDI = first string, RSI = second string
-; Output: RAX = 0 if strings are equal, non-zero otherwise
-string_compare:
+cmd_handler_touch:
     push rbp
     mov rbp, rsp
-    
-.loop:
-    mov al, [rdi]
-    mov bl, [rsi]
-    
-    ; Check if we've reached the end of both strings
-    test al, al
-    jz .check_end
-    
-    ; Compare characters
-    cmp al, bl
-    jne .not_equal
-    
-    ; Move to next character
-    inc rdi
-    inc rsi
-    jmp .loop
-    
-.check_end:
-    ; We've reached the end of the first string
-    ; Check if we've also reached the end of the second string
-    test bl, bl
-    jnz .not_equal
-    
-    ; Strings are equal
-    xor rax, rax
-    jmp .done
-    
-.not_equal:
-    ; Strings are not equal
-    mov rax, 1
-    
-.done:
-    pop rbp
-    ret
+    push rbx
 
-; Command handler for "ls"
-cmd_handler_ls:
-    push rbp
-    mov rbp, rsp
-    
-    ; In a real implementation, this would list files in a directory
-    ; For now, just display a message
-    mov rdi, ls_msg
+    call get_token
+    mov rbx, rax
+    cmp byte [rbx], 0
+    je .missing_arg
+
+    mov rdi, rbx
+    mov rsi, O_CREAT | O_WRONLY
+    call fs_open
+    cmp rax, 0
+    jl .failed
+
+    mov rdi, rax
+    call fs_close
+
+    mov rdi, touch_ok_msg
+    call console_write_string
+    mov rdi, rbx
     call console_write_line
-    
+    jmp .done
+
+.missing_arg:
+    mov rdi, touch_usage_msg
+    call console_write_line
+    jmp .done
+
+.failed:
+    mov rdi, file_err_msg
+    call console_write_line
+
+.done:
+    pop rbx
     pop rbp
     ret
 
-; Command handler for "cat"
-; Input: RDI = arguments
+cmd_handler_write:
+    push rbp
+    mov rbp, rsp
+    push rbx
+    push r12
+    push r13
+
+    call get_token
+    mov rbx, rax
+    mov rdi, rdx
+    call skip_whitespace
+    mov r12, rax
+
+    cmp byte [rbx], 0
+    je .missing_arg
+
+    mov rdi, rbx
+    mov rsi, O_CREAT | O_WRONLY | O_TRUNC
+    call fs_open
+    cmp rax, 0
+    jl .failed
+    mov r13, rax
+
+    mov rdi, r12
+    call utils_strlen
+    mov rdx, rax
+    mov rdi, r13
+    mov rsi, r12
+    call fs_write
+
+    mov rdi, r13
+    call fs_close
+
+    mov rdi, write_ok_msg
+    call console_write_string
+    mov rdi, rbx
+    call console_write_line
+    jmp .done
+
+.missing_arg:
+    mov rdi, write_usage_msg
+    call console_write_line
+    jmp .done
+
+.failed:
+    mov rdi, file_err_msg
+    call console_write_line
+
+.done:
+    pop r13
+    pop r12
+    pop rbx
+    pop rbp
+    ret
+
 cmd_handler_cat:
     push rbp
     mov rbp, rsp
-    
-    ; Skip leading whitespace
-    call skip_whitespace
-    
-    ; Check if filename is provided
-    cmp byte [rax], 0
-    je .no_filename
-    
-    ; In a real implementation, this would display file contents
-    ; For now, just display a message
-    mov rdi, cat_msg
-    call console_write_string
-    mov rdi, rax
+    push rbx
+    push r12
+
+    call get_token
+    mov rbx, rax
+    cmp byte [rbx], 0
+    je .missing_arg
+
+    mov rdi, rbx
+    mov rsi, O_RDONLY
+    call fs_open
+    cmp rax, 0
+    jl .not_found
+    mov r12, rax
+
+    mov rdi, r12
+    mov rsi, io_buffer
+    mov rdx, IO_BUFFER_SIZE - 1
+    call fs_read
+    cmp rax, 0
+    jl .read_done
+    mov byte [io_buffer + rax], 0
+
+    mov rdi, io_buffer
+    call console_write_line
+
+.read_done:
+    mov rdi, r12
+    call fs_close
+    jmp .done
+
+.missing_arg:
+    mov rdi, cat_usage_msg
     call console_write_line
     jmp .done
-    
-.no_filename:
-    mov rdi, cat_no_file_msg
+
+.not_found:
+    mov rdi, cat_err_msg
     call console_write_line
-    
+
 .done:
+    pop r12
+    pop rbx
     pop rbp
     ret
 
-; Command handler for "mkdir"
-; Input: RDI = arguments
-cmd_handler_mkdir:
-    push rbp
-    mov rbp, rsp
-    
-    ; Skip leading whitespace
-    call skip_whitespace
-    
-    ; Check if directory name is provided
-    cmp byte [rax], 0
-    je .no_dirname
-    
-    ; In a real implementation, this would create a directory
-    ; For now, just display a message
-    mov rdi, mkdir_msg
-    call console_write_string
-    mov rdi, rax
-    call console_write_line
-    jmp .done
-    
-.no_dirname:
-    mov rdi, mkdir_no_dir_msg
-    call console_write_line
-    
-.done:
-    pop rbp
-    ret
-
-; Command handler for "rm"
-; Input: RDI = arguments
 cmd_handler_rm:
     push rbp
     mov rbp, rsp
-    
-    ; Skip leading whitespace
-    call skip_whitespace
-    
-    ; Check if filename is provided
-    cmp byte [rax], 0
-    je .no_filename
-    
-    ; In a real implementation, this would remove a file or directory
-    ; For now, just display a message
-    mov rdi, rm_msg
+    push rbx
+
+    call get_token
+    mov rbx, rax
+    cmp byte [rbx], 0
+    je .missing_arg
+
+    mov rdi, rbx
+    call fs_remove
+    test rax, rax
+    jnz .failed
+
+    mov rdi, rm_ok_msg
     call console_write_string
-    mov rdi, rax
+    mov rdi, rbx
     call console_write_line
     jmp .done
-    
-.no_filename:
-    mov rdi, rm_no_file_msg
+
+.missing_arg:
+    mov rdi, rm_usage_msg
     call console_write_line
-    
+    jmp .done
+
+.failed:
+    mov rdi, rm_err_msg
+    call console_write_line
+
 .done:
+    pop rbx
     pop rbp
     ret
 
-; Command handler for "ps"
 cmd_handler_ps:
     push rbp
     mov rbp, rsp
-    
-    ; In a real implementation, this would list processes
-    ; For now, just display a message
-    mov rdi, ps_msg
+
+    mov rdi, ps_header_msg
     call console_write_line
-    mov rdi, ps_header
-    call console_write_line
-    mov rdi, ps_entry1
-    call console_write_line
-    mov rdi, ps_entry2
-    call console_write_line
-    
+
+    mov rdi, io_buffer
+    mov rsi, IO_BUFFER_SIZE
+    call process_list
+
+    mov rdi, io_buffer
+    call console_write_string
+
     pop rbp
     ret
 
-; Command handler for "kill"
-; Input: RDI = arguments
 cmd_handler_kill:
     push rbp
     mov rbp, rsp
-    
-    ; Skip leading whitespace
-    call skip_whitespace
-    
-    ; Check if PID is provided
-    cmp byte [rax], 0
-    je .no_pid
-    
-    ; In a real implementation, this would kill a process
-    ; For now, just display a message
-    mov rdi, kill_msg
-    call console_write_string
+    push rbx
+
+    call get_token
+    mov rbx, rax
+    cmp byte [rbx], 0
+    je .missing_arg
+
+    mov rdi, rbx
+    call utils_atoi
     mov rdi, rax
+    call process_kill
+    test rax, rax
+    jnz .failed
+
+    mov rdi, kill_ok_msg
+    call console_write_string
+    mov rdi, rbx
     call console_write_line
     jmp .done
-    
-.no_pid:
-    mov rdi, kill_no_pid_msg
+
+.missing_arg:
+    mov rdi, kill_usage_msg
     call console_write_line
-    
+    jmp .done
+
+.failed:
+    mov rdi, kill_err_msg
+    call console_write_line
+
 .done:
+    pop rbx
     pop rbp
     ret
 
-; Command handler for "sysinfo"
 cmd_handler_sysinfo:
     push rbp
     mov rbp, rsp
-    
-    ; In a real implementation, this would display system information
-    ; For now, just display some sample information
-    mov rdi, sysinfo_msg
+    push r12
+
+    mov rdi, sysinfo_title
     call console_write_line
-    mov rdi, sysinfo_cpu
+
+    mov rdi, sysinfo_cpu_lbl
+    call console_write_string
+    call sysinfo_get_cpu_brand
+    cmp byte [rax], 0
+    jne .print_cpu
+    call sysinfo_get_cpu_vendor
+.print_cpu:
+    mov rdi, rax
+    call skip_whitespace
+    mov rdi, rax
     call console_write_line
-    mov rdi, sysinfo_mem
-    call console_write_line
-    mov rdi, sysinfo_uptime
-    call console_write_line
-    
+
+    call cmd_handler_mem
+    call cmd_handler_uptime
+
+    pop r12
     pop rbp
     ret
 
-section .data
-    ; Constants
-    COMMAND_BUFFER_SIZE equ 256
-    
-    ; Command strings
-    cmd_help db 'help', 0
-    cmd_clear db 'clear', 0
-    cmd_echo db 'echo', 0
-    cmd_ls db 'ls', 0
-    cmd_cat db 'cat', 0
-    cmd_mkdir db 'mkdir', 0
-    cmd_rm db 'rm', 0
-    cmd_ps db 'ps', 0
-    cmd_kill db 'kill', 0
-    cmd_sysinfo db 'sysinfo', 0
-    cmd_exit db 'exit', 0
-    
-    ; Messages
-    welcome_msg db 'Welcome to x86-64 OS Shell', 0
-    help_msg db 'Available commands:', 0x0A, \
-              '  help     - Display this help message', 0x0A, \
-              '  clear    - Clear the screen', 0x0A, \
-              '  echo     - Display a message', 0x0A, \
-              '  ls       - List files in directory', 0x0A, \
-              '  cat      - Display file contents', 0x0A, \
-              '  mkdir    - Create directory', 0x0A, \
-              '  rm       - Remove file or directory', 0x0A, \
-              '  ps       - List processes', 0x0A, \
-              '  kill     - Kill a process', 0x0A, \
-              '  sysinfo  - Display system information', 0x0A, \
-              '  exit     - Exit the shell', 0
-    prompt db 'shell> ', 0
-    unknown_cmd_msg db 'Unknown command: ', 0
-    newline db 0x0A, 0
-    exit_msg db 'Exiting shell...', 0
-    
-    ; Command handler messages
-    ls_msg db 'Directory listing:', 0x0A, \
-            '  file1.txt', 0x0A, \
-            '  file2.txt', 0x0A, \
-            '  directory1/', 0
-    cat_msg db 'Contents of file: ', 0
-    cat_no_file_msg db 'Error: No filename specified', 0
-    mkdir_msg db 'Created directory: ', 0
-    mkdir_no_dir_msg db 'Error: No directory name specified', 0
-    rm_msg db 'Removed: ', 0
-    rm_no_file_msg db 'Error: No filename specified', 0
-    ps_msg db 'Process list:', 0
-    ps_header db '  PID  STATE  NAME', 0
-    ps_entry1 db '    1  RUN    init', 0
-    ps_entry2 db '    2  RUN    shell', 0
-    kill_msg db 'Killed process with PID: ', 0
-    kill_no_pid_msg db 'Error: No PID specified', 0
-    sysinfo_msg db 'System Information:', 0
-    sysinfo_cpu db '  CPU: x86-64 @ 3.7 GHz', 0
-    sysinfo_mem db '  Memory: 128 MB total, 64 MB free', 0
-    sysinfo_uptime db '  Uptime: 0 days, 0 hours, 5 minutes', 0
+cmd_handler_mem:
+    push rbp
+    mov rbp, rsp
+    push r12
+    push r13
+    push r14
+
+    call memory_get_stats
+    mov r12, rax
+    mov r13, rdx
+    mov r14, rcx
+
+    mov rdi, mem_lbl
+    call console_write_string
+
+    mov rdi, num_buffer
+    mov rsi, r13
+    call utils_itoa
+    mov rdi, rax
+    call console_write_string
+
+    mov rdi, mem_sep
+    call console_write_string
+
+    mov rdi, num_buffer
+    mov rsi, r12
+    call utils_itoa
+    mov rdi, rax
+    call console_write_string
+
+    mov rdi, mem_free_open
+    call console_write_string
+
+    mov rdi, num_buffer
+    mov rsi, r14
+    call utils_itoa
+    mov rdi, rax
+    call console_write_string
+
+    mov rdi, mem_free_close
+    call console_write_line
+
+    pop r14
+    pop r13
+    pop r12
+    pop rbp
+    ret
+
+cmd_handler_uptime:
+    push rbp
+    mov rbp, rsp
+    push r12
+    push r13
+
+    call sysinfo_get_uptime
+    mov r12, rax
+    call interrupt_get_ticks
+    mov r13, rax
+
+    mov rdi, uptime_lbl
+    call console_write_string
+
+    mov rdi, num_buffer
+    mov rsi, r12
+    call utils_itoa
+    mov rdi, rax
+    call console_write_string
+
+    mov rdi, uptime_mid
+    call console_write_string
+
+    mov rdi, num_buffer
+    mov rsi, r13
+    call utils_itoa
+    mov rdi, rax
+    call console_write_string
+
+    mov rdi, uptime_end
+    call console_write_line
+
+    pop r13
+    pop r12
+    pop rbp
+    ret
+
+cmd_handler_exit:
+    mov rdi, exit_msg
+    call console_write_line
+
+    mov dx, 0x604
+    mov ax, 0x2000
+    out dx, ax
+
+    mov dx, 0xB004
+    mov ax, 0x2000
+    out dx, ax
+
+.halt:
+    cli
+    hlt
+    jmp .halt
+
+section .rodata
+cmd_help     db 'help', 0
+cmd_clear    db 'clear', 0
+cmd_echo     db 'echo', 0
+cmd_ls       db 'ls', 0
+cmd_mkdir    db 'mkdir', 0
+cmd_touch    db 'touch', 0
+cmd_write    db 'write', 0
+cmd_cat      db 'cat', 0
+cmd_rm       db 'rm', 0
+cmd_ps       db 'ps', 0
+cmd_kill     db 'kill', 0
+cmd_sysinfo  db 'sysinfo', 0
+cmd_mem      db 'mem', 0
+cmd_uptime   db 'uptime', 0
+cmd_exit     db 'exit', 0
+cmd_shutdown db 'shutdown', 0
+
+welcome_msg  db 'OS Shell x86-64 (Long Mode)', 0
+hint_msg     db 'Type help for available commands.', 0
+prompt       db 'shell> ', 0
+help_msg     db 'Available commands:', 10
+             db '  help              - Show this help message', 10
+             db '  clear             - Clear the screen', 10
+             db '  echo <text>       - Print text', 10
+             db '  ls                - List directory entries', 10
+             db '  mkdir <dir>       - Create a directory', 10
+             db '  touch <file>      - Create an empty file', 10
+             db '  write <file> <txt>- Write text to a file', 10
+             db '  cat <file>        - Display file contents', 10
+             db '  rm <name>         - Remove a file or empty directory', 10
+             db '  ps                - List active processes', 10
+             db '  kill <pid>        - Terminate a process by PID', 10
+             db '  sysinfo           - Show CPU, heap, and uptime', 10
+             db '  mem               - Show heap memory usage', 10
+             db '  uptime            - Show kernel uptime and PIT ticks', 10
+             db '  exit | shutdown   - Power off the system', 0
+
+unknown_cmd_msg db 'Unknown command: ', 0
+empty_dir_msg   db '(empty)', 0
+mkdir_ok_msg    db 'Created directory: ', 0
+mkdir_usage_msg db 'Usage: mkdir <dir>', 0
+mkdir_err_msg   db 'Error: cannot create directory', 0
+touch_ok_msg    db 'Created file: ', 0
+touch_usage_msg db 'Usage: touch <file>', 0
+write_ok_msg    db 'Wrote file: ', 0
+write_usage_msg db 'Usage: write <file> <text>', 0
+file_err_msg    db 'Error: file operation failed', 0
+cat_usage_msg   db 'Usage: cat <file>', 0
+cat_err_msg     db 'Error: file not found', 0
+rm_ok_msg       db 'Removed: ', 0
+rm_usage_msg    db 'Usage: rm <name>', 0
+rm_err_msg      db 'Error: cannot remove entry', 0
+ps_header_msg   db '  PID  STATE  NAME', 0
+kill_ok_msg     db 'Killed process: ', 0
+kill_usage_msg  db 'Usage: kill <pid>', 0
+kill_err_msg    db 'Error: cannot kill process', 0
+sysinfo_title   db 'OS Shell x86-64', 0
+sysinfo_cpu_lbl db 'CPU: ', 0
+mem_lbl         db 'Heap: ', 0
+mem_sep         db ' / ', 0
+mem_free_open   db ' bytes (', 0
+mem_free_close  db ' free)', 0
+uptime_lbl      db 'Uptime: ', 0
+uptime_mid      db 's (', 0
+uptime_end      db ' ticks)', 0
+exit_msg        db 'Shutting down OS Shell...', 0
 
 section .bss
-    ; Command buffer
-    command_buffer resb COMMAND_BUFFER_SIZE
+command_buffer resb COMMAND_BUFFER_SIZE
+io_buffer      resb IO_BUFFER_SIZE
+num_buffer     resb NUM_BUFFER_SIZE
