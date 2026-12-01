@@ -19,7 +19,7 @@ def read_until(fd, marker, deadline, buf, start_idx=0):
             continue
         chunk = os.read(fd, 4096)
         if not chunk:
-            break
+            raise RuntimeError(f"QEMU exited before {marker!r} appeared.\nOutput:\n{buf}")
         buf += chunk.decode("utf-8", errors="replace")
     return buf
 
@@ -49,9 +49,12 @@ def main():
             ISO_PATH,
             "-m",
             "128M",
-            "-nographic",
+            "-display",
+            "none",
             "-serial",
             "stdio",
+            "-monitor",
+            "none",
             "-no-reboot",
         ],
         stdin=subprocess.PIPE,
