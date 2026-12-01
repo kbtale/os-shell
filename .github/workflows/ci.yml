@@ -32,14 +32,5 @@ jobs:
       - name: Run headless QEMU boot test
         run: python3 tests/qemu_boot_test.py
 
-      - name: Capture QEMU VGA screenshot
-        run: python3 scripts/capture-screenshot.py
-
-      - name: Upload QEMU screenshot artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: qemu-boot-screenshot
-          path: assets/qemu-boot.png
-
       - name: Verify Docker image build
         run: docker build -t os-shell-builder .
