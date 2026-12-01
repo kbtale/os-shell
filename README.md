@@ -2,7 +2,7 @@
 
 A from-scratch x86-64 hobby operating system and interactive command shell written in NASM assembly, packaged as a bootable Multiboot2 GRUB2 ISO.
 
-![OS Shell running in QEMU](assets/qemu-boot.png)
+<img width="719" height="420" alt="image" src="https://github.com/user-attachments/assets/5fc823b2-6ddb-45e1-a389-a63791de14c7" />
 
 ## Architecture
 
