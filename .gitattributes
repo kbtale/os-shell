@@ -1,0 +1,10 @@
+* text=auto
+*.sh text eol=lf
+*.asm text eol=lf
+*.py text eol=lf
+*.ld text eol=lf
+*.cfg text eol=lf
+*.yml text eol=lf
+Makefile text eol=lf
+Dockerfile text eol=lf
+*.bat text eol=crlf
