@@ -1,36 +1,34 @@
-/* Linker script for the x86-64 OS Shell */
-
 ENTRY(_start)
 
 SECTIONS {
-    /* The bootloader will load the kernel at 1MB */
     . = 1M;
 
-    .multiboot : {
-        *(.multiboot)
+    .multiboot ALIGN(4K) : {
+        KEEP(*(.multiboot))
     }
 
-    .text : {
-        *(.text)
+    .text ALIGN(4K) : {
+        *(.text*)
     }
 
-    .rodata : {
-        *(.rodata)
+    .rodata ALIGN(4K) : {
+        *(.rodata*)
     }
 
-    .data : {
-        *(.data)
+    .data ALIGN(4K) : {
+        *(.data*)
     }
 
-    .bss : {
+    .bss ALIGN(4K) : {
         bss_start = .;
-        *(.bss)
+        *(COMMON)
+        *(.bss*)
         bss_end = .;
     }
 
-    /* Discard unnecessary sections */
     /DISCARD/ : {
         *(.comment)
         *(.eh_frame)
+        *(.note*)
     }
 }

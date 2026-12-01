@@ -1,75 +1,70 @@
-# Makefile for x86-64 OS Shell
+NASM ?= nasm
+LD ?= ld
+GRUB_MKRESCUE ?= grub-mkrescue
+QEMU ?= qemu-system-x86_64
+PYTHON ?= python3
 
-# Tools
-NASM = tools/nasm/nasm-2.16.01/nasm.exe
-LD = tools/mingw/mingw64/bin/ld.exe
-OBJCOPY = tools/mingw/mingw64/bin/objcopy.exe
-QEMU = qemu-system-x86_64
-
-# Directories
 SRC_DIR = src
 BUILD_DIR = build
-BOOTLOADER_DIR = $(SRC_DIR)/bootloader
-KERNEL_DIR = $(SRC_DIR)/kernel
-SHELL_DIR = $(SRC_DIR)/shell
-LIB_DIR = $(SRC_DIR)/lib
+ISO_DIR = $(BUILD_DIR)/isofiles
+KERNEL_ELF = $(BUILD_DIR)/kernel.elf
+OS_ISO = $(BUILD_DIR)/os-shell.iso
 
-# Flags
-NASM_FLAGS = -f elf64
-LD_FLAGS = -m elf_x86_64 -T linker.ld -nostdlib
-QEMU_FLAGS = -drive format=raw,file=$(BUILD_DIR)/os.img -m 128M
+NASM_FLAGS = -f elf64 -w+all
+LD_FLAGS = -m elf_x86_64 -T linker.ld -nostdlib -z max-page-size=0x1000 --no-warn-rwx-segments
 
-# Files
-BOOTLOADER_SRC = $(wildcard $(BOOTLOADER_DIR)/*.asm)
-KERNEL_SRC = $(wildcard $(KERNEL_DIR)/*.asm)
-SHELL_SRC = $(wildcard $(SHELL_DIR)/*.asm)
-LIB_SRC = $(wildcard $(LIB_DIR)/*.asm)
+BOOTLOADER_SRC = $(wildcard $(SRC_DIR)/bootloader/*.asm)
+KERNEL_SRC = $(wildcard $(SRC_DIR)/kernel/*.asm)
+SHELL_SRC = $(wildcard $(SRC_DIR)/shell/*.asm)
+LIB_SRC = $(wildcard $(SRC_DIR)/lib/*.asm)
 
-BOOTLOADER_OBJ = $(patsubst $(BOOTLOADER_DIR)/%.asm, $(BUILD_DIR)/%.o, $(BOOTLOADER_SRC))
-KERNEL_OBJ = $(patsubst $(KERNEL_DIR)/%.asm, $(BUILD_DIR)/%.o, $(KERNEL_SRC))
-SHELL_OBJ = $(patsubst $(SHELL_DIR)/%.asm, $(BUILD_DIR)/%.o, $(SHELL_SRC))
-LIB_OBJ = $(patsubst $(LIB_DIR)/%.asm, $(BUILD_DIR)/%.o, $(LIB_SRC))
+BOOTLOADER_OBJ = $(patsubst $(SRC_DIR)/bootloader/%.asm,$(BUILD_DIR)/bootloader_%.o,$(BOOTLOADER_SRC))
+KERNEL_OBJ = $(patsubst $(SRC_DIR)/kernel/%.asm,$(BUILD_DIR)/kernel_%.o,$(KERNEL_SRC))
+SHELL_OBJ = $(patsubst $(SRC_DIR)/shell/%.asm,$(BUILD_DIR)/shell_%.o,$(SHELL_SRC))
+LIB_OBJ = $(patsubst $(SRC_DIR)/lib/%.asm,$(BUILD_DIR)/lib_%.o,$(LIB_SRC))
+ALL_OBJ = $(BOOTLOADER_OBJ) $(KERNEL_OBJ) $(SHELL_OBJ) $(LIB_OBJ)
 
-# Targets
-.PHONY: all clean run
+.PHONY: all iso kernel run run-headless test clean
 
-all: $(BUILD_DIR)/os.img
+all: iso
 
-$(BUILD_DIR)/os.img: $(BUILD_DIR)/bootloader.bin $(BUILD_DIR)/kernel.bin
-	@if not exist $(BUILD_DIR) mkdir $(BUILD_DIR)
-	copy /b $(BUILD_DIR)\bootloader.bin+$(BUILD_DIR)\kernel.bin $(BUILD_DIR)\os.img
-	# Pad the image to be a multiple of 512 bytes (sector size)
-	# Using PowerShell for this on Windows
-	powershell -Command "$f=gi '$(BUILD_DIR)\os.img'; $$size=$$f.Length; $$padding=2880*512-$$size; if($$padding -gt 0){$$buffer=New-Object byte[] $$padding; $$fs=[System.IO.File]::OpenWrite('$(BUILD_DIR)\os.img'); $$fs.Seek($$size, 'Begin') | Out-Null; $$fs.Write($$buffer, 0, $$padding); $$fs.Close()}"
+iso: $(OS_ISO)
 
-$(BUILD_DIR)/bootloader.bin: $(BOOTLOADER_OBJ)
-	@if not exist $(BUILD_DIR) mkdir $(BUILD_DIR)
-	$(LD) $(LD_FLAGS) -o $(BUILD_DIR)/bootloader.elf $(BOOTLOADER_OBJ)
-	$(OBJCOPY) -O binary $(BUILD_DIR)/bootloader.elf $(BUILD_DIR)/bootloader.bin
+kernel: $(KERNEL_ELF)
 
-$(BUILD_DIR)/kernel.bin: $(KERNEL_OBJ) $(SHELL_OBJ) $(LIB_OBJ)
-	@if not exist $(BUILD_DIR) mkdir $(BUILD_DIR)
-	$(LD) $(LD_FLAGS) -o $(BUILD_DIR)/kernel.elf $(KERNEL_OBJ) $(SHELL_OBJ) $(LIB_OBJ)
-	$(OBJCOPY) -O binary $(BUILD_DIR)/kernel.elf $(BUILD_DIR)/kernel.bin
+$(BUILD_DIR):
+	mkdir -p $(BUILD_DIR)
 
-$(BUILD_DIR)/%.o: $(BOOTLOADER_DIR)/%.asm
-	@if not exist $(BUILD_DIR) mkdir $(BUILD_DIR)
+$(BUILD_DIR)/bootloader_%.o: $(SRC_DIR)/bootloader/%.asm | $(BUILD_DIR)
 	$(NASM) $(NASM_FLAGS) -o $@ $<
 
-$(BUILD_DIR)/%.o: $(KERNEL_DIR)/%.asm
-	@if not exist $(BUILD_DIR) mkdir $(BUILD_DIR)
+$(BUILD_DIR)/kernel_%.o: $(SRC_DIR)/kernel/%.asm | $(BUILD_DIR)
 	$(NASM) $(NASM_FLAGS) -o $@ $<
 
-$(BUILD_DIR)/%.o: $(SHELL_DIR)/%.asm
-	@if not exist $(BUILD_DIR) mkdir $(BUILD_DIR)
+$(BUILD_DIR)/shell_%.o: $(SRC_DIR)/shell/%.asm | $(BUILD_DIR)
 	$(NASM) $(NASM_FLAGS) -o $@ $<
 
-$(BUILD_DIR)/%.o: $(LIB_DIR)/%.asm
-	@if not exist $(BUILD_DIR) mkdir $(BUILD_DIR)
+$(BUILD_DIR)/lib_%.o: $(SRC_DIR)/lib/%.asm | $(BUILD_DIR)
 	$(NASM) $(NASM_FLAGS) -o $@ $<
+
+$(KERNEL_ELF): $(ALL_OBJ) linker.ld
+	$(LD) $(LD_FLAGS) -o $@ $(ALL_OBJ)
+
+$(OS_ISO): $(KERNEL_ELF) boot/grub/grub.cfg
+	rm -rf $(ISO_DIR)
+	mkdir -p $(ISO_DIR)/boot/grub
+	cp $(KERNEL_ELF) $(ISO_DIR)/boot/kernel.elf
+	cp boot/grub/grub.cfg $(ISO_DIR)/boot/grub/grub.cfg
+	$(GRUB_MKRESCUE) -o $@ $(ISO_DIR)
+
+run: $(OS_ISO)
+	sh scripts/run-qemu.sh $(OS_ISO)
+
+run-headless: $(OS_ISO)
+	sh scripts/run-qemu.sh --headless $(OS_ISO)
+
+test: $(OS_ISO)
+	$(PYTHON) tests/qemu_boot_test.py
 
 clean:
-	@if exist $(BUILD_DIR) rmdir /s /q $(BUILD_DIR)
-
-run: $(BUILD_DIR)/os.img
-	$(QEMU) $(QEMU_FLAGS)
+	rm -rf $(BUILD_DIR)
